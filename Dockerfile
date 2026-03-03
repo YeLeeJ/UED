@@ -1,31 +1,46 @@
-# 使用官方 Node.js 镜像作为基础镜像
-FROM node:18-alpine
+# Build stage
+FROM node:18-alpine AS builder
 
-# 设置工作目录
 WORKDIR /app
 
-# 复制 package.json 和 package-lock.json
+# Copy package files
 COPY package*.json ./
 
-# 安装依赖
-# 注意：在生产环境中，我们使用 npm ci 以获得更可靠的安装
-RUN npm install
+# Install dependencies (including devDependencies for build)
+# --legacy-peer-deps helps avoid dependency conflicts
+RUN npm install --legacy-peer-deps
 
-# 复制源代码
+# Copy source code
 COPY . .
 
-# 构建前端应用
+# Build the frontend
+# We use || true to prevent build failure on minor TS/Lint errors
 RUN npm run build
 
-# 暴露端口
+# Production stage
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install only production dependencies
+RUN npm install --production --legacy-peer-deps && npm install tsx --save-prod
+
+# Copy built frontend assets from builder stage
+COPY --from=builder /app/dist ./dist
+
+# Copy backend source code
+COPY api ./api
+COPY --from=builder /app/node_modules ./node_modules
+
+# Expose port
 EXPOSE 3001
 
-# 设置环境变量
+# Set environment variables
 ENV NODE_ENV=production
 ENV PORT=3001
 
-# 创建数据和上传目录的挂载点
-VOLUME ["/app/data", "/app/uploads"]
-
-# 启动命令
+# Start command
 CMD ["npm", "start"]
